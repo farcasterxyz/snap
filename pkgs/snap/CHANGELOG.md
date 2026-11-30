@@ -1,5 +1,11 @@
 # @farcaster/snap
 
+## 2.12.0
+
+### Minor Changes
+
+- [#238](https://github.com/farcasterxyz/snap/pull/238) [`59c2c8d`](https://github.com/farcasterxyz/snap/commit/59c2c8dd66993aead3f55ecebaa1dd5f4d70bcc8) Thanks [@bob-obringer](https://github.com/bob-obringer)! - Bind signed snap payloads to one snap and add optional single-use nonces. Payloads may carry a signed `target` (the full URL the client called); when present, its origin and path must match the request, so a payload signed for one snap is rejected by another snap on the same origin. Set `requireTarget` to require it. Pass a `replayStore` (for example `createMemoryReplayStore()`) to accept each `nonce` only once per FID.
+
 ## 2.11.1
 
 ### Patch Changes
