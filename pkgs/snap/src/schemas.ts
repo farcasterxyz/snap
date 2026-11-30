@@ -112,6 +112,10 @@ const basePayloadSchema = z
     fid: fidSchema.optional(), // deprecated in favor of user.fid
     timestamp: z.number().int(),
     audience: z.string(),
+    /** Full URL the client sent this request to. Binds the signature to one snap. */
+    target: z.string().optional(),
+    /** Random single-use value. Checked only when the server has a replay store. */
+    nonce: z.string().min(1).max(128).optional(),
     user: userSchema,
     surface: surfaceSchema,
   })
@@ -159,9 +163,7 @@ export const snapTransactionResultSchema = z.discriminatedUnion("success", [
   snapTransactionFailureSchema,
 ]);
 
-export type SnapTransactionResult = z.infer<
-  typeof snapTransactionResultSchema
->;
+export type SnapTransactionResult = z.infer<typeof snapTransactionResultSchema>;
 
 export const payloadSchema = basePayloadSchema
   .extend({

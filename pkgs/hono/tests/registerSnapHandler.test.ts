@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
 import { registerSnapHandler } from "../src/index";
 import { buildSnapAlternateLinkHeader } from "../src/payloadToResponse";
-import { encodePayload } from "@farcaster/snap/server";
+import { createMemoryReplayStore, encodePayload } from "@farcaster/snap/server";
 import {
   MEDIA_TYPE,
   DEFAULT_THEME_ACCENT,
@@ -619,5 +619,68 @@ describe("registerSnapHandler audience origin trust", () => {
         expect(res.status).toBe(200);
       }
     );
+  });
+});
+
+describe("registerSnapHandler target binding and replay store", () => {
+  function signedBody(extra: Record<string, unknown>) {
+    return JSON.stringify({
+      header: "dev",
+      payload: encodePayload({
+        fid: 1,
+        inputs: {},
+        timestamp: Math.floor(Date.now() / 1000),
+        audience: "https://host.example",
+        user: { fid: 1 },
+        surface: { type: "standalone" },
+        ...extra,
+      } as SnapPayload),
+      signature: "dev",
+    });
+  }
+
+  it("rejects a POST signed for a different snap path on the same host", async () => {
+    const prev = process.env.SNAP_PUBLIC_BASE_URL;
+    delete process.env.SNAP_PUBLIC_BASE_URL;
+    try {
+      const app = new Hono();
+      registerSnapHandler(app, minimalSnapFn, {
+        path: "/snap-b",
+        skipJFSVerification: true,
+        og: false,
+      });
+      const res = await app.request("https://host.example/snap-b", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: signedBody({ target: "https://host.example/snap-a" }),
+      });
+      expect(res.status).toBe(400);
+    } finally {
+      if (prev !== undefined) process.env.SNAP_PUBLIC_BASE_URL = prev;
+    }
+  });
+
+  it("rejects a replayed nonce when replayStore is configured", async () => {
+    const prev = process.env.SNAP_PUBLIC_BASE_URL;
+    delete process.env.SNAP_PUBLIC_BASE_URL;
+    try {
+      const app = new Hono();
+      registerSnapHandler(app, minimalSnapFn, {
+        skipJFSVerification: true,
+        og: false,
+        replayStore: createMemoryReplayStore(),
+      });
+      const b = signedBody({ target: "https://host.example/", nonce: "n-1" });
+      const send = () =>
+        app.request("https://host.example/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: b,
+        });
+      expect((await send()).status).toBe(200);
+      expect((await send()).status).toBe(400);
+    } finally {
+      if (prev !== undefined) process.env.SNAP_PUBLIC_BASE_URL = prev;
+    }
   });
 });

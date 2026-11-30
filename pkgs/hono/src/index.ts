@@ -6,7 +6,11 @@ import {
   ACTION_TYPE_GET,
   SNAP_PAYLOAD_HEADER,
 } from "@farcaster/snap";
-import { originFromRequest, parseRequest } from "@farcaster/snap/server";
+import {
+  originFromRequest,
+  parseRequest,
+  type SnapReplayStore,
+} from "@farcaster/snap/server";
 import { brandedFallbackHtml } from "./fallback";
 import { payloadToResponse, snapHeaders } from "./payloadToResponse";
 import { renderSnapPage } from "./renderSnapPage";
@@ -66,6 +70,20 @@ export type SnapHandlerOptions = {
    * @default false
    */
   trustForwardedHeaders?: boolean;
+
+  /**
+   * Reject signed requests that do not carry a signed `target` URL. Leave this
+   * off until the clients your users run send `target`.
+   * @default false
+   */
+  requireTarget?: boolean;
+
+  /**
+   * Store used to accept each signed payload nonce only once. When set,
+   * signed requests without a `nonce` are rejected. See `createMemoryReplayStore`
+   * in `@farcaster/snap/server` for a single-process store.
+   */
+  replayStore?: SnapReplayStore;
 };
 
 /**
@@ -82,7 +100,7 @@ export type SnapHandlerOptions = {
 export function registerSnapHandler(
   app: Hono,
   snapFn: SnapFunction,
-  options: SnapHandlerOptions = {}
+  options: SnapHandlerOptions = {},
 ): void {
   const path = options.path ?? "/";
   const ogEnabled = options.og !== false;
@@ -183,7 +201,7 @@ export function registerSnapHandler(
           snapFn,
           originOf(c.req.raw),
           ogEnabled ? originOf(c.req.raw) + ogImagePath(path) : undefined,
-          options.openGraph
+          options.openGraph,
         ));
       return new Response(fallbackHtml, {
         status: 200,
@@ -202,6 +220,9 @@ export function registerSnapHandler(
     const parsed = await parseRequest(c.req.raw, {
       skipJFSVerification,
       requestOrigin: originOf(c.req.raw),
+      publicBasePath: envPublicBasePath(),
+      requireTarget: options.requireTarget,
+      replayStore: options.replayStore,
     });
 
     if (!parsed.success) {
@@ -233,6 +254,9 @@ export function registerSnapHandler(
     const parsed = await parseRequest(raw, {
       skipJFSVerification,
       requestOrigin: originOf(raw),
+      publicBasePath: envPublicBasePath(),
+      requireTarget: options.requireTarget,
+      replayStore: options.replayStore,
     });
 
     if (!parsed.success) {
@@ -245,10 +269,11 @@ export function registerSnapHandler(
         case "validation":
           return c.json(
             { error: "invalid POST body", issues: err.issues },
-            400
+            400,
           );
         case "replay":
         case "origin_mismatch":
+        case "target_mismatch":
           return c.json({ error: err.message }, 400);
         case "signature":
         case "fid_mismatch":
@@ -282,7 +307,7 @@ function ogImagePath(snapPath: string): string {
 }
 
 function ogCacheHeaders(
-  opts: import("./og-image").OgOptions
+  opts: import("./og-image").OgOptions,
 ): Record<string, string> {
   const cdnMaxAge = opts.cdnMaxAge ?? 86400;
   const browserMaxAge = opts.browserMaxAge ?? 60;
@@ -309,7 +334,7 @@ async function getFallbackHtml(
   snapFn: SnapFunction,
   origin: string,
   ogImageUrl?: string,
-  openGraph?: SnapOpenGraphMeta
+  openGraph?: SnapOpenGraphMeta,
 ): Promise<string> {
   const siteName =
     process.env.SNAP_OG_SITE_NAME?.trim() ||
@@ -341,7 +366,7 @@ async function getFallbackHtml(
 
 function snapOriginFromRequest(
   request: Request,
-  trustForwardedHeaders: boolean
+  trustForwardedHeaders: boolean,
 ): string {
   const fromEnv = process.env.SNAP_PUBLIC_BASE_URL?.trim();
   if (fromEnv) {
@@ -353,6 +378,16 @@ function snapOriginFromRequest(
   }
 
   return originFromRequest(request, { trustForwardedHeaders });
+}
+
+function envPublicBasePath(): string | undefined {
+  const fromEnv = process.env.SNAP_PUBLIC_BASE_URL?.trim();
+  if (!fromEnv) return undefined;
+  try {
+    return new URL(fromEnv).pathname;
+  } catch {
+    return undefined;
+  }
 }
 
 function envTrustForwardedHeaders(): boolean {
@@ -368,7 +403,7 @@ function warnIfPublicOriginUnset(): void {
   if (process.env.SNAP_PUBLIC_BASE_URL?.trim()) return;
   warnedPublicOriginUnset = true;
   console.warn(
-    "[@farcaster/snap-hono] SNAP_PUBLIC_BASE_URL is not set. Signed requests are checked against the request URL origin. Set SNAP_PUBLIC_BASE_URL to your public origin (for example https://my-snap.example) so the audience check does not depend on the Host header."
+    "[@farcaster/snap-hono] SNAP_PUBLIC_BASE_URL is not set. Signed requests are checked against the request URL origin. Set SNAP_PUBLIC_BASE_URL to your public origin (for example https://my-snap.example) so the audience check does not depend on the Host header.",
   );
 }
 

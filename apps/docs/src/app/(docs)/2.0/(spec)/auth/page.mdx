@@ -24,8 +24,10 @@ The snap server then:
 1. Verifies the JFS signature cryptographically
 2. Checks the signing key against hub state for the claimed FID
 3. Validates that `audience` matches the server's origin
-4. Validates `timestamp` for replay protection
-5. Processes the request and returns a new page
+4. Validates that `target`, when present, matches the URL the request arrived at
+5. Validates `timestamp` (and `nonce`, when the server keeps a replay store) for replay
+   protection
+6. Processes the request and returns a new page
 
 ## JFS Payload Shape
 
@@ -40,6 +42,8 @@ The decoded JFS payload (signed inside JFS, not sent as bare JSON):
   },
   "timestamp": 1710864000,
   "audience": "https://snap.example.com",
+  "target": "https://snap.example.com/my-snap",
+  "nonce": "3f2b9c1e-5d0a-4a8e-9f61-0c7a2b8d4e13",
   "user": {
     "fid": 12345
   },
@@ -59,6 +63,17 @@ Servers MUST reject requests where `audience` does not match the server's own or
 This prevents a signed payload meant for one snap from being replayed against a
 different snap server.
 
+## Target
+
+Clients SHOULD include a `target` field set to the full URL they are sending the request
+to. Servers MUST reject requests where `target` is present and its origin or path does
+not match the URL the request was sent to (query string and trailing slash are ignored).
+This keeps a payload signed for one snap from being accepted by another snap served from
+the same origin.
+
+Servers MAY require `target`. The SDK accepts payloads without it by default so older
+clients keep working; set `requireTarget` to enforce it.
+
 ## Replay protection
 
 The payload MUST contain a `timestamp` field (Unix seconds).
@@ -66,8 +81,12 @@ The payload MUST contain a `timestamp` field (Unix seconds).
 Servers MUST reject requests with timestamps outside an allowed skew (default 5
 minutes).
 
-If strict replay protection is needed beyond that, clients should add a `nonce` field
-(unique per request) to the signed payload.
+Clients SHOULD add a `nonce` field (a random value, unique per request, at most 128
+characters) to the signed payload. Servers that need strict replay protection keep a
+store of recently seen nonces per FID and reject any nonce seen before. With the SDK,
+pass a `replayStore` (for example `createMemoryReplayStore()` from
+`@farcaster/snap/server`, or a shared Redis/KV store across instances); payloads without
+a `nonce` are then rejected.
 
 ## Authenticated GETs
 
@@ -172,7 +191,7 @@ registerSnapHandler(
   },
   {
     skipJFSVerification: false, // set to `true` for local dev
-  },
+  }
 );
 ```
 

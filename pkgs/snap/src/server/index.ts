@@ -12,6 +12,8 @@ export {
 export {
   parseRequest,
   originFromRequest,
+  createMemoryReplayStore,
+  type SnapReplayStore,
   type ParseRequestError,
   type ParseRequestOptions,
   type ParseRequestResult,
