@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseRequest, encodePayload, decodePayload } from "../src/server";
+import {
+  parseRequest,
+  encodePayload,
+  decodePayload,
+  createMemoryReplayStore,
+} from "../src/server";
 import {
   compact,
   encodeHeader,
@@ -420,5 +425,154 @@ describe("parseRequest audience origin derivation", () => {
       { skipJFSVerification: true, trustForwardedHeaders: true }
     );
     expect(res.success).toBe(true);
+  });
+});
+
+describe("parseRequest target binding and nonce replay", () => {
+  function body(
+    extra: Record<string, unknown>,
+    audience = "https://host.example"
+  ) {
+    return JSON.stringify({
+      header: "dev",
+      payload: jfsEncodePayload({
+        fid: 1,
+        inputs: {},
+        timestamp: Math.floor(Date.now() / 1000),
+        audience,
+        user: { fid: 1 },
+        surface: { type: "standalone" },
+        ...extra,
+      }),
+      signature: "dev",
+    });
+  }
+  const post = (url: string, b: string) =>
+    new Request(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: b,
+    });
+
+  it("accepts a target matching the request URL", async () => {
+    const res = await parseRequest(
+      post(
+        "https://host.example/snap-b/",
+        body({ target: "https://host.example/snap-b/" })
+      ),
+      { skipJFSVerification: true }
+    );
+    expect(res.success).toBe(true);
+  });
+
+  it("rejects a payload signed for another snap on the same host", async () => {
+    const res = await parseRequest(
+      post(
+        "https://host.example/snap-b/",
+        body({ target: "https://host.example/snap-a/" })
+      ),
+      { skipJFSVerification: true }
+    );
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.type).toBe("target_mismatch");
+  });
+
+  it("rejects a target on another origin", async () => {
+    const res = await parseRequest(
+      post("https://host.example/", body({ target: "https://other.example/" })),
+      { skipJFSVerification: true }
+    );
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.type).toBe("target_mismatch");
+  });
+
+  it("ignores query strings and trailing slashes in target", async () => {
+    const res = await parseRequest(
+      post(
+        "https://host.example/a?x=1",
+        body({ target: "https://host.example/a/?page=2" })
+      ),
+      { skipJFSVerification: true }
+    );
+    expect(res.success).toBe(true);
+  });
+
+  it("accepts a target under publicBasePath when a proxy strips the prefix", async () => {
+    const res = await parseRequest(
+      post("http://internal/", body({ target: "https://host.example/snap" })),
+      {
+        skipJFSVerification: true,
+        requestOrigin: "https://host.example",
+        publicBasePath: "/snap",
+      }
+    );
+    expect(res.success).toBe(true);
+  });
+
+  it("allows a missing target by default and rejects it with requireTarget", async () => {
+    const ok = await parseRequest(post("https://host.example/", body({})), {
+      skipJFSVerification: true,
+    });
+    expect(ok.success).toBe(true);
+    const res = await parseRequest(post("https://host.example/", body({})), {
+      skipJFSVerification: true,
+      requireTarget: true,
+    });
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.type).toBe("target_mismatch");
+  });
+
+  it("checks target on signed GET payloads too", async () => {
+    const payload = jfsEncodePayload({
+      timestamp: Math.floor(Date.now() / 1000),
+      audience: "https://host.example",
+      target: "https://host.example/snap-a",
+      user: { fid: 1 },
+      surface: { type: "standalone" },
+    });
+    const res = await parseRequest(
+      new Request("https://host.example/snap-b", {
+        method: "GET",
+        headers: { [SNAP_PAYLOAD_HEADER]: `dev.${payload}.dev` },
+      }),
+      { skipJFSVerification: true }
+    );
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.type).toBe("target_mismatch");
+  });
+
+  it("accepts a nonce once and rejects reuse when a replay store is set", async () => {
+    const replayStore = createMemoryReplayStore();
+    const b = body({ nonce: "abc123" });
+    const first = await parseRequest(post("https://host.example/", b), {
+      skipJFSVerification: true,
+      replayStore,
+    });
+    expect(first.success).toBe(true);
+    const second = await parseRequest(post("https://host.example/", b), {
+      skipJFSVerification: true,
+      replayStore,
+    });
+    expect(second.success).toBe(false);
+    if (!second.success) expect(second.error.type).toBe("replay");
+  });
+
+  it("requires a nonce when a replay store is set", async () => {
+    const res = await parseRequest(post("https://host.example/", body({})), {
+      skipJFSVerification: true,
+      replayStore: createMemoryReplayStore(),
+    });
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.type).toBe("replay");
+  });
+
+  it("ignores nonce when no replay store is set", async () => {
+    const b = body({ nonce: "abc123" });
+    for (let i = 0; i < 2; i++) {
+      const res = await parseRequest(post("https://host.example/", b), {
+        skipJFSVerification: true,
+      });
+      expect(res.success).toBe(true);
+    }
   });
 });
