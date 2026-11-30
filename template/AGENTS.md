@@ -94,10 +94,10 @@ Save the `apiKey` from the first deploy response — it is shown only once. Show
 
 ### Environment variables
 
-| Variable                | Required?                 | Description                                                                                                    |
-| ----------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `SNAP_PUBLIC_BASE_URL`  | Recommended in production | Canonical HTTPS origin, no trailing slash. If unset, host/proto headers are used; set this for stable targets. |
-| `SKIP_JFS_VERIFICATION` | No                        | Set to `true`/`yes`/`1` to skip JFS signature verification. DO NOT SKIP IN PROD                                |
+| Variable                | Required?                 | Description                                                                                                                           |
+| ----------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `SNAP_PUBLIC_BASE_URL`  | Recommended in production | Canonical HTTPS origin, no trailing slash. Signed requests must use this as their audience. If unset, the request URL origin is used. |
+| `SKIP_JFS_VERIFICATION` | No                        | Set to `true`/`yes`/`1` to skip JFS signature verification. DO NOT SKIP IN PROD                                                       |
 
 ### Verify after deploy
 
