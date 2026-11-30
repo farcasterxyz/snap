@@ -1,5 +1,11 @@
 # @farcaster/snap
 
+## 2.11.1
+
+### Patch Changes
+
+- [#232](https://github.com/farcasterxyz/snap/pull/232) [`88ff3fd`](https://github.com/farcasterxyz/snap/commit/88ff3fd8d11bac9dda84c9006b0c061121248813) Thanks [@bob-obringer](https://github.com/bob-obringer)! - Security: stop trusting client-supplied `X-Forwarded-Host` / `X-Forwarded-Proto` when checking a signed request's `audience`. The expected origin now comes from `SNAP_PUBLIC_BASE_URL` (Hono), an explicit `requestOrigin`, or the request URL. Snaps behind a reverse proxy that relied on the forwarded headers should set `SNAP_PUBLIC_BASE_URL`, or opt in with `trustForwardedHeaders` / `SNAP_TRUST_FORWARDED_HEADERS=true` only if the proxy overwrites those headers.
+
 ## 2.11.0
 
 ### Minor Changes

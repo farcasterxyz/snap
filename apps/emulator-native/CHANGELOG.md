@@ -1,5 +1,12 @@
 # @farcaster/snap-emulator-native
 
+## 1.0.50
+
+### Patch Changes
+
+- Updated dependencies [[`88ff3fd`](https://github.com/farcasterxyz/snap/commit/88ff3fd8d11bac9dda84c9006b0c061121248813)]:
+  - @farcaster/snap@2.11.1
+
 ## 1.0.49
 
 ### Patch Changes
