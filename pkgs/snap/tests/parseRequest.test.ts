@@ -590,6 +590,19 @@ describe("parseRequest target binding and nonce replay", () => {
     if (!second.success) expect(second.error.type).toBe("replay");
   });
 
+  it("accepts exactly one of two simultaneous claims of the same nonce", async () => {
+    const replayStore = createMemoryReplayStore();
+    const b = body({ nonce: "same" });
+    const opts = { skipJFSVerification: true, replayStore };
+    const results = await Promise.all([
+      parseRequest(post("https://host.example/", b), opts),
+      parseRequest(post("https://host.example/", b), opts),
+    ]);
+    expect(results.filter((r) => r.success)).toHaveLength(1);
+    const failed = results.find((r) => !r.success);
+    if (failed && !failed.success) expect(failed.error.type).toBe("replay");
+  });
+
   it("holds a claimed nonce for the full accepted timestamp window", async () => {
     const ttls: number[] = [];
     const replayStore = {

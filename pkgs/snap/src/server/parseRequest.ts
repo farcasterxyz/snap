@@ -115,13 +115,19 @@ export type SnapReplayStore = {
  */
 export function createMemoryReplayStore(): SnapReplayStore {
   const seen = new Map<string, number>();
+  let nextSweep = 0;
   return {
     claim(key, ttlSeconds) {
       const now = Date.now();
-      for (const [k, expiresAt] of seen) {
-        if (expiresAt <= now) seen.delete(k);
+      // Sweep expired entries at most once a second, not on every claim.
+      if (now >= nextSweep) {
+        for (const [k, expiresAt] of seen) {
+          if (expiresAt <= now) seen.delete(k);
+        }
+        nextSweep = now + 1000;
       }
-      if (seen.has(key)) return false;
+      const expiresAt = seen.get(key);
+      if (expiresAt !== undefined && expiresAt > now) return false;
       seen.set(key, now + ttlSeconds * 1000);
       return true;
     },
