@@ -116,10 +116,10 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc && (tsc -p tsconfig.react-native.json || true) && tsc-alias --resolve-full-paths --resolve-full-extension .js",
+    "build": "tsc && tsc -p tsconfig.react-native.json && tsc-alias --resolve-full-paths --resolve-full-extension .js",
     "clean": "rm -rf dist",
     "test": "vitest run --exclude 'dist/**'",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.react-native.json --noEmit"
   },
   "license": "MIT",
   "dependencies": {

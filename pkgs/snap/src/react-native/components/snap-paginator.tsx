@@ -174,44 +174,44 @@ export function SnapPaginator({
     </View>
   ) : null;
 
-  const animatedPageStyle =
+  const pageOpacity =
     transition === "none"
       ? undefined
-      : {
-          opacity: pageAnim.interpolate({
-            inputRange: [0, 1],
-            outputRange: [transition === "fade" ? 0.2 : 0.35, 1],
-          }),
-          transform:
-            transition === "scale"
-              ? [
-                  {
-                    scale: pageAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.94, 1],
-                    }),
-                  },
-                ]
-              : transition === "slide"
-                ? [
-                    {
-                      translateX: pageAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [
-                          transitionDirection === "previous" ? -22 : 22,
-                          0,
-                        ],
-                      }),
-                    },
-                    {
-                      scale: pageAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0.985, 1],
-                      }),
-                    },
-                  ]
-                : [],
-        };
+      : pageAnim.interpolate({
+          inputRange: [0, 1],
+          outputRange: [transition === "fade" ? 0.2 : 0.35, 1],
+        });
+  // Keep each transform object in its own tuple slot. An inferred array
+  // of mixed transform objects collapses to `{ scale?: undefined }`, which
+  // is not assignable to React Native's exclusive transform union.
+  const scaleTransform =
+    transition === "scale"
+      ? ([
+          {
+            scale: pageAnim.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0.94, 1],
+            }),
+          },
+        ] as const)
+      : undefined;
+  const slideTransform =
+    transition === "slide"
+      ? ([
+          {
+            translateX: pageAnim.interpolate({
+              inputRange: [0, 1],
+              outputRange: [transitionDirection === "previous" ? -22 : 22, 0],
+            }),
+          },
+          {
+            scale: pageAnim.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0.985, 1],
+            }),
+          },
+        ] as const)
+      : undefined;
 
   return (
     <View style={styles.wrap}>
@@ -219,7 +219,9 @@ export function SnapPaginator({
       <Animated.View
         style={[
           styles.page,
-          animatedPageStyle,
+          pageOpacity != null ? { opacity: pageOpacity } : null,
+          scaleTransform != null ? { transform: scaleTransform } : null,
+          slideTransform != null ? { transform: slideTransform } : null,
         ]}
       >
         {pages[activePage]}
