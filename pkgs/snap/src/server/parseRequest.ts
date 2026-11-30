@@ -60,10 +60,45 @@ export type ParseRequestOptions = {
   maxSkewSeconds?: number;
 
   /**
-   * The origin of the request. Derived from the request when not provided.
+   * The public origin of this snap (for example `https://my-snap.example`).
+   * Signed payloads must carry this exact value as `audience`. Set it from
+   * trusted server configuration. When omitted, the origin of `request.url`
+   * is used.
    */
   requestOrigin?: string;
+
+  /**
+   * When true and `requestOrigin` is not set, derive the expected origin from
+   * the `X-Forwarded-Proto` and `X-Forwarded-Host` headers. Only enable this
+   * behind a reverse proxy that overwrites those headers: a client can set
+   * them to any value, which would let a request signed for another snap
+   * pass the audience check. Defaults to false.
+   */
+  trustForwardedHeaders?: boolean;
 };
+
+/**
+ * Origin used for the `audience` check when no explicit origin is configured.
+ * Forwarded headers are client-controlled, so they are read only on opt-in.
+ */
+export function originFromRequest(
+  request: Request,
+  { trustForwardedHeaders = false }: { trustForwardedHeaders?: boolean } = {}
+): string {
+  const url = new URL(request.url);
+  if (!trustForwardedHeaders) return url.origin;
+  const proto =
+    firstHeaderValue(request.headers.get("x-forwarded-proto")) ??
+    url.protocol.replace(":", "");
+  const host =
+    firstHeaderValue(request.headers.get("x-forwarded-host")) ?? url.host;
+  return `${proto}://${host}`;
+}
+
+function firstHeaderValue(value: string | null): string | undefined {
+  const first = value?.split(",")[0]?.trim();
+  return first ? first : undefined;
+}
 
 export type ParseRequestResult =
   | { success: true; action: SnapAction }
@@ -77,7 +112,7 @@ export type ParseRequestResult =
  */
 export async function parseRequest(
   request: Request,
-  options: ParseRequestOptions = {},
+  options: ParseRequestOptions = {}
 ): Promise<ParseRequestResult> {
   if (request.method === "GET") {
     return await parseGetRequest(request, options);
@@ -96,7 +131,7 @@ export async function parseRequest(
 
 async function parseGetRequest(
   request: Request,
-  options: ParseRequestOptions,
+  options: ParseRequestOptions
 ): Promise<ParseRequestResult> {
   const compactHeader = request.headers.get(SNAP_PAYLOAD_HEADER)?.trim();
   if (!compactHeader) {
@@ -122,7 +157,7 @@ async function parseGetRequest(
 
 async function parsePostRequest(
   request: Request,
-  options: ParseRequestOptions,
+  options: ParseRequestOptions
 ): Promise<ParseRequestResult> {
   const result = await validateJfsPayload<
     SnapPayload | SnapTransactionResultPayload
@@ -164,7 +199,7 @@ async function parsePostRequest(
 }
 
 function isTransactionResultPayload(
-  payload: unknown,
+  payload: unknown
 ): payload is { type: typeof ACTION_TYPE_TRANSACTION_RESULT } {
   return (
     payload !== null &&
@@ -183,7 +218,7 @@ function isTransactionResultPayload(
  * Both GET (payload header) and POST (request body) feed into this.
  */
 async function validateJfsPayload<
-  T extends SnapPayload | SnapGetPayload | SnapTransactionResultPayload,
+  T extends SnapPayload | SnapGetPayload | SnapTransactionResultPayload
 >({
   jfsText,
   schema,
@@ -258,18 +293,21 @@ async function validateJfsPayload<
   let expectedOrigin = options.requestOrigin;
   if (expectedOrigin === undefined) {
     try {
-      const url = new URL(request.url);
-      const proto =
-        request.headers.get("x-forwarded-proto") ??
-        url.protocol.replace(":", "");
-      const host = request.headers.get("x-forwarded-host") ?? url.host;
-      expectedOrigin = `${proto}://${host}`;
+      expectedOrigin = originFromRequest(request, {
+        trustForwardedHeaders: options.trustForwardedHeaders,
+      });
     } catch {
-      // do nothing
+      return {
+        ok: false,
+        error: {
+          type: "origin_mismatch",
+          message: "could not determine the expected origin for audience check",
+        },
+      };
     }
   }
 
-  if (expectedOrigin !== undefined && payload.audience !== expectedOrigin) {
+  if (payload.audience !== expectedOrigin) {
     return {
       ok: false,
       error: {

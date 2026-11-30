@@ -34,7 +34,7 @@ describe("parseRequest", () => {
   }
 
   function transactionResultBody(
-    overrides: Partial<SnapTransactionResultPayload> = {},
+    overrides: Partial<SnapTransactionResultPayload> = {}
   ) {
     const payload: SnapTransactionResultPayload = {
       type: ACTION_TYPE_TRANSACTION_RESULT,
@@ -66,7 +66,7 @@ describe("parseRequest", () => {
   it("accepts GET as a first-page action", async () => {
     const res = await parseRequest(
       new Request("https://example.com/snap", { method: "GET" }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res).toEqual({ success: true, action: { type: "get" } });
   });
@@ -98,7 +98,7 @@ describe("parseRequest", () => {
         method: "GET",
         headers: { [SNAP_PAYLOAD_HEADER]: headerVal },
       }),
-      { skipJFSVerification: true, requestOrigin: "https://example.com" },
+      { skipJFSVerification: true, requestOrigin: "https://example.com" }
     );
     expect(res).toEqual({
       success: true,
@@ -126,7 +126,7 @@ describe("parseRequest", () => {
         method: "GET",
         headers: { [SNAP_PAYLOAD_HEADER]: headerVal },
       }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res.success).toBe(false);
     if (!res.success) expect(res.error.type).toBe("validation");
@@ -142,7 +142,7 @@ describe("parseRequest", () => {
         headers: { "Content-Type": "text/plain" },
         body: compact,
       }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res).toEqual({
       success: true,
@@ -167,7 +167,7 @@ describe("parseRequest", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res).toEqual({
       success: true,
@@ -192,7 +192,7 @@ describe("parseRequest", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res).toEqual({
       success: true,
@@ -218,7 +218,7 @@ describe("parseRequest", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res.success).toBe(false);
     if (!res.success) expect(res.error.type).toBe("validation");
@@ -239,7 +239,7 @@ describe("parseRequest", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res.success).toBe(false);
     if (!res.success) expect(res.error.type).toBe("invalid_json");
@@ -251,7 +251,7 @@ describe("parseRequest", () => {
         method: "POST",
         body: "not-json",
       }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res.success).toBe(false);
     if (!res.success) expect(res.error.type).toBe("invalid_json");
@@ -264,10 +264,10 @@ describe("parseRequest", () => {
         body: JSON.stringify(
           postBody({
             timestamp: Math.floor(Date.now() / 1000) - 400,
-          }),
+          })
         ),
       }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res.success).toBe(false);
     if (!res.success) expect(res.error.type).toBe("replay");
@@ -279,7 +279,7 @@ describe("parseRequest", () => {
         method: "POST",
         body: JSON.stringify(postBody()),
       }),
-      { skipJFSVerification: false },
+      { skipJFSVerification: false }
     );
     expect(res.success).toBe(false);
     if (!res.success) expect(res.error.type).toBe("signature");
@@ -291,7 +291,7 @@ describe("parseRequest", () => {
         method: "POST",
         body: JSON.stringify(postBody({ audience: "https://evil.com" })),
       }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res.success).toBe(false);
     if (!res.success) {
@@ -310,7 +310,7 @@ describe("parseRequest", () => {
         method: "POST",
         body: JSON.stringify(body),
       }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res.success).toBe(true);
     if (res.success) {
@@ -325,7 +325,7 @@ describe("parseRequest", () => {
         method: "POST",
         body: JSON.stringify(postBody({ audience: "https://example.com" })),
       }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res.success).toBe(true);
   });
@@ -343,10 +343,10 @@ describe("parseRequest", () => {
                 author: { fid: 99 },
               },
             },
-          }),
+          })
         ),
       }),
-      { skipJFSVerification: true },
+      { skipJFSVerification: true }
     );
     expect(res.success).toBe(true);
     if (res.success && res.action.type === "post") {
@@ -358,5 +358,67 @@ describe("parseRequest", () => {
         },
       });
     }
+  });
+});
+
+describe("parseRequest audience origin derivation", () => {
+  function postBody(audience: string) {
+    return JSON.stringify({
+      header: "dev",
+      payload: jfsEncodePayload({
+        fid: 1,
+        inputs: {},
+        timestamp: Math.floor(Date.now() / 1000),
+        audience,
+        user: { fid: 1 },
+        surface: { type: "standalone" },
+      }),
+      signature: "dev",
+    });
+  }
+
+  it("ignores X-Forwarded-Host by default (no cross-snap replay)", async () => {
+    const res = await parseRequest(
+      new Request("https://victim.example/", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-host": "attacker.example",
+          "x-forwarded-proto": "https",
+        },
+        body: postBody("https://attacker.example"),
+      }),
+      { skipJFSVerification: true }
+    );
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.type).toBe("origin_mismatch");
+  });
+
+  it("accepts audience matching the request URL origin", async () => {
+    const res = await parseRequest(
+      new Request("https://victim.example/", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: postBody("https://victim.example"),
+      }),
+      { skipJFSVerification: true }
+    );
+    expect(res.success).toBe(true);
+  });
+
+  it("uses X-Forwarded-* when trustForwardedHeaders is true", async () => {
+    const res = await parseRequest(
+      new Request("http://internal:3000/", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-host": "public.example",
+          "x-forwarded-proto": "https",
+        },
+        body: postBody("https://public.example"),
+      }),
+      { skipJFSVerification: true, trustForwardedHeaders: true }
+    );
+    expect(res.success).toBe(true);
   });
 });

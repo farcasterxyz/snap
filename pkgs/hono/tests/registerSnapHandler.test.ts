@@ -85,7 +85,7 @@ describe("registerSnapHandler content type", () => {
     expect(res.headers.get("Content-Type")).toBe(SNAP_CONTENT_TYPE);
     expect(res.headers.get("Vary")).toBe("Accept, X-Snap-Payload");
     expect(res.headers.get("Link")).toBe(
-      buildSnapAlternateLinkHeader("/", [MEDIA_TYPE, "text/html"]),
+      buildSnapAlternateLinkHeader("/", [MEDIA_TYPE, "text/html"])
     );
   });
 
@@ -101,7 +101,7 @@ describe("registerSnapHandler content type", () => {
     expect(res.headers.get("Content-Type")).toMatch(/^text\/html/);
     expect(res.headers.get("Vary")).toBe("Accept, X-Snap-Payload");
     expect(res.headers.get("Link")).toBe(
-      buildSnapAlternateLinkHeader("/", [MEDIA_TYPE, "text/html"]),
+      buildSnapAlternateLinkHeader("/", [MEDIA_TYPE, "text/html"])
     );
     const html = await res.text();
     expect(html).toContain("<!DOCTYPE html>");
@@ -126,7 +126,7 @@ describe("registerSnapHandler content type", () => {
     expect(res.headers.get("Content-Type")).toBe(SNAP_CONTENT_TYPE);
     expect(res.headers.get("Vary")).toBe("Accept, X-Snap-Payload");
     expect(res.headers.get("Link")).toBe(
-      buildSnapAlternateLinkHeader("/", [MEDIA_TYPE, "text/html"]),
+      buildSnapAlternateLinkHeader("/", [MEDIA_TYPE, "text/html"])
     );
   });
 
@@ -286,14 +286,14 @@ describe("OG meta tags in HTML fallback", () => {
     expect(html).toContain("<title>Override title</title>");
     expect(html).toContain('property="og:title" content="Override title"');
     expect(html).toContain(
-      'name="description" content="Override description."',
+      'name="description" content="Override description."'
     );
     expect(html).toContain(
-      'property="og:description" content="Override description."',
+      'property="og:description" content="Override description."'
     );
     expect(html).toContain('name="twitter:title" content="Override title"');
     expect(html).toContain(
-      'name="twitter:description" content="Override description."',
+      'name="twitter:description" content="Override description."'
     );
     expect(html).not.toContain('property="og:title" content="Hello"');
   });
@@ -331,7 +331,7 @@ describe("OG meta tags in HTML fallback", () => {
     expect(html).toContain("<title>Error page title</title>");
     expect(html).toContain('property="og:title" content="Error page title"');
     expect(html).toContain(
-      'property="og:description" content="Error page description."',
+      'property="og:description" content="Error page description."'
     );
   });
 
@@ -461,5 +461,163 @@ describe("OG image PNG route", () => {
     });
 
     expect(performance.now() - start).toBeLessThan(1_000);
+  });
+});
+
+describe("registerSnapHandler audience origin trust", () => {
+  function withEnv(
+    vars: Record<string, string | undefined>,
+    fn: () => Promise<void>
+  ): Promise<void> {
+    const prev: Record<string, string | undefined> = {};
+    for (const k of Object.keys(vars)) {
+      prev[k] = process.env[k];
+      if (vars[k] === undefined) delete process.env[k];
+      else process.env[k] = vars[k];
+    }
+    return fn().finally(() => {
+      for (const k of Object.keys(prev)) {
+        if (prev[k] === undefined) delete process.env[k];
+        else process.env[k] = prev[k];
+      }
+    });
+  }
+
+  function victimApp(calls: unknown[]) {
+    const app = new Hono();
+    registerSnapHandler(
+      app,
+      async (ctx) => {
+        if (ctx.action.type === "post") calls.push(ctx.action);
+        return minimalSnapFn(ctx);
+      },
+      { skipJFSVerification: true, og: false }
+    );
+    return app;
+  }
+
+  it("rejects a request signed for another snap even when X-Forwarded-Host claims that snap's host", async () => {
+    await withEnv(
+      {
+        SNAP_PUBLIC_BASE_URL: undefined,
+        SNAP_TRUST_FORWARDED_HEADERS: undefined,
+      },
+      async () => {
+        const calls: unknown[] = [];
+        const app = victimApp(calls);
+        const res = await app.request("https://victim.example/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Forwarded-Host": "attacker.example",
+            "X-Forwarded-Proto": "https",
+          },
+          body: jfsPostBody("https://attacker.example"),
+        });
+        expect(res.status).toBe(400);
+        const json = (await res.json()) as { error: string };
+        expect(json.error).toContain("https://victim.example");
+        expect(calls).toHaveLength(0);
+      }
+    );
+  });
+
+  it("rejects a viewer GET payload signed for another snap even with spoofed X-Forwarded-Host", async () => {
+    await withEnv(
+      {
+        SNAP_PUBLIC_BASE_URL: undefined,
+        SNAP_TRUST_FORWARDED_HEADERS: undefined,
+      },
+      async () => {
+        const app = victimApp([]);
+        const payload = {
+          timestamp: Math.floor(Date.now() / 1000),
+          audience: "https://attacker.example",
+          user: { fid: 1 },
+          surface: { type: "standalone" },
+        };
+        const res = await app.request("https://victim.example/", {
+          method: "GET",
+          headers: {
+            Accept: MEDIA_TYPE,
+            "X-Forwarded-Host": "attacker.example",
+            "X-Forwarded-Proto": "https",
+            "X-Snap-Payload": `dev.${encodePayload(
+              payload as SnapPayload
+            )}.dev`,
+          },
+        });
+        expect(res.status).toBe(400);
+      }
+    );
+  });
+
+  it("SNAP_PUBLIC_BASE_URL wins over X-Forwarded-Host", async () => {
+    await withEnv(
+      {
+        SNAP_PUBLIC_BASE_URL: "https://victim.example",
+        SNAP_TRUST_FORWARDED_HEADERS: "true",
+      },
+      async () => {
+        const calls: unknown[] = [];
+        const app = victimApp(calls);
+        const res = await app.request("http://internal:3000/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Forwarded-Host": "attacker.example",
+          },
+          body: jfsPostBody("https://attacker.example"),
+        });
+        expect(res.status).toBe(400);
+        expect(calls).toHaveLength(0);
+      }
+    );
+  });
+
+  it("uses X-Forwarded-* only when the operator opts in with SNAP_TRUST_FORWARDED_HEADERS", async () => {
+    await withEnv(
+      { SNAP_PUBLIC_BASE_URL: undefined, SNAP_TRUST_FORWARDED_HEADERS: "true" },
+      async () => {
+        const app = victimApp([]);
+        const res = await app.request("http://internal:3000/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Forwarded-Host": "public.example",
+            "X-Forwarded-Proto": "https",
+          },
+          body: jfsPostBody("https://public.example"),
+        });
+        expect(res.status).toBe(200);
+      }
+    );
+  });
+
+  it("uses X-Forwarded-* when trustForwardedHeaders option is set", async () => {
+    await withEnv(
+      {
+        SNAP_PUBLIC_BASE_URL: undefined,
+        SNAP_TRUST_FORWARDED_HEADERS: undefined,
+      },
+      async () => {
+        const app = new Hono();
+        registerSnapHandler(app, minimalSnapFn, {
+          skipJFSVerification: true,
+          og: false,
+          trustForwardedHeaders: true,
+        });
+        const res = await app.request("http://internal:3000/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Forwarded-Host": "public.example",
+            "X-Forwarded-Proto": "https",
+          },
+          body: jfsPostBody("https://public.example"),
+        });
+        expect(res.status).toBe(200);
+      }
+    );
   });
 });

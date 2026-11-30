@@ -6,7 +6,7 @@ import {
   ACTION_TYPE_GET,
   SNAP_PAYLOAD_HEADER,
 } from "@farcaster/snap";
-import { parseRequest } from "@farcaster/snap/server";
+import { originFromRequest, parseRequest } from "@farcaster/snap/server";
 import { brandedFallbackHtml } from "./fallback";
 import { payloadToResponse, snapHeaders } from "./payloadToResponse";
 import { renderSnapPage } from "./renderSnapPage";
@@ -55,6 +55,17 @@ export type SnapHandlerOptions = {
    * @default true
    */
   og?: boolean | OgOptions;
+
+  /**
+   * Derive this snap's public origin from `X-Forwarded-Proto` / `X-Forwarded-Host`
+   * when `SNAP_PUBLIC_BASE_URL` is not set. Only enable this behind a reverse
+   * proxy that overwrites those headers. Clients can send any value, so trusting
+   * them on a directly reachable server lets a request signed for another snap
+   * pass the audience check. Prefer setting `SNAP_PUBLIC_BASE_URL` instead.
+   * When omitted, defaults to the `SNAP_TRUST_FORWARDED_HEADERS` env var (`true`/`1`/`yes`).
+   * @default false
+   */
+  trustForwardedHeaders?: boolean;
 };
 
 /**
@@ -71,12 +82,17 @@ export type SnapHandlerOptions = {
 export function registerSnapHandler(
   app: Hono,
   snapFn: SnapFunction,
-  options: SnapHandlerOptions = {},
+  options: SnapHandlerOptions = {}
 ): void {
   const path = options.path ?? "/";
   const ogEnabled = options.og !== false;
   const ogOptions =
     typeof options.og === "object" ? options.og : ogEnabled ? {} : undefined;
+  const trustForwardedHeaders =
+    options.trustForwardedHeaders ?? envTrustForwardedHeaders();
+  warnIfPublicOriginUnset();
+  const originOf = (request: Request) =>
+    snapOriginFromRequest(request, trustForwardedHeaders);
 
   app.use(path, cors({ origin: "*" }));
 
@@ -165,8 +181,9 @@ export function registerSnapHandler(
         (await getFallbackHtml(
           c.req.raw,
           snapFn,
-          ogEnabled ? buildOgImageUrl(c.req.raw, path) : undefined,
-          options.openGraph,
+          originOf(c.req.raw),
+          ogEnabled ? originOf(c.req.raw) + ogImagePath(path) : undefined,
+          options.openGraph
         ));
       return new Response(fallbackHtml, {
         status: 200,
@@ -184,7 +201,7 @@ export function registerSnapHandler(
 
     const parsed = await parseRequest(c.req.raw, {
       skipJFSVerification,
-      requestOrigin: snapOriginFromRequest(c.req.raw),
+      requestOrigin: originOf(c.req.raw),
     });
 
     if (!parsed.success) {
@@ -215,7 +232,7 @@ export function registerSnapHandler(
 
     const parsed = await parseRequest(raw, {
       skipJFSVerification,
-      requestOrigin: snapOriginFromRequest(raw),
+      requestOrigin: originOf(raw),
     });
 
     if (!parsed.success) {
@@ -228,7 +245,7 @@ export function registerSnapHandler(
         case "validation":
           return c.json(
             { error: "invalid POST body", issues: err.issues },
-            400,
+            400
           );
         case "replay":
         case "origin_mismatch":
@@ -264,13 +281,8 @@ function ogImagePath(snapPath: string): string {
   return p === "/" ? "/~/og-image" : `${p}/~/og-image`;
 }
 
-function buildOgImageUrl(request: Request, snapPath: string): string {
-  const origin = snapOriginFromRequest(request);
-  return origin + ogImagePath(snapPath);
-}
-
 function ogCacheHeaders(
-  opts: import("./og-image").OgOptions,
+  opts: import("./og-image").OgOptions
 ): Record<string, string> {
   const cdnMaxAge = opts.cdnMaxAge ?? 86400;
   const browserMaxAge = opts.browserMaxAge ?? 60;
@@ -295,10 +307,10 @@ function resourcePathFromRequest(url: string): string {
 async function getFallbackHtml(
   request: Request,
   snapFn: SnapFunction,
+  origin: string,
   ogImageUrl?: string,
-  openGraph?: SnapOpenGraphMeta,
+  openGraph?: SnapOpenGraphMeta
 ): Promise<string> {
-  const origin = snapOriginFromRequest(request);
   const siteName =
     process.env.SNAP_OG_SITE_NAME?.trim() ||
     process.env.OG_SITE_NAME?.trim() ||
@@ -327,7 +339,10 @@ async function getFallbackHtml(
   }
 }
 
-function snapOriginFromRequest(request: Request): string {
+function snapOriginFromRequest(
+  request: Request,
+  trustForwardedHeaders: boolean
+): string {
   const fromEnv = process.env.SNAP_PUBLIC_BASE_URL?.trim();
   if (fromEnv) {
     try {
@@ -337,11 +352,24 @@ function snapOriginFromRequest(request: Request): string {
     }
   }
 
-  const url = new URL(request.url);
-  const proto =
-    request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
-  const host = request.headers.get("x-forwarded-host") ?? url.host;
-  return `${proto}://${host}`;
+  return originFromRequest(request, { trustForwardedHeaders });
+}
+
+function envTrustForwardedHeaders(): boolean {
+  const v = process.env.SNAP_TRUST_FORWARDED_HEADERS?.trim().toLowerCase();
+  return v === "1" || v === "true" || v === "yes";
+}
+
+let warnedPublicOriginUnset = false;
+
+function warnIfPublicOriginUnset(): void {
+  if (warnedPublicOriginUnset) return;
+  if (process.env.NODE_ENV !== "production") return;
+  if (process.env.SNAP_PUBLIC_BASE_URL?.trim()) return;
+  warnedPublicOriginUnset = true;
+  console.warn(
+    "[@farcaster/snap-hono] SNAP_PUBLIC_BASE_URL is not set. Signed requests are checked against the request URL origin. Set SNAP_PUBLIC_BASE_URL to your public origin (for example https://my-snap.example) so the audience check does not depend on the Host header."
+  );
 }
 
 function clientWantsSnapResponse(accept: string | undefined): boolean {
