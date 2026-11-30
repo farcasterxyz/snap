@@ -134,7 +134,7 @@ export function createMemoryReplayStore(): SnapReplayStore {
  */
 export function originFromRequest(
   request: Request,
-  { trustForwardedHeaders = false }: { trustForwardedHeaders?: boolean } = {},
+  { trustForwardedHeaders = false }: { trustForwardedHeaders?: boolean } = {}
 ): string {
   const url = new URL(request.url);
   if (!trustForwardedHeaders) return url.origin;
@@ -163,7 +163,7 @@ export type ParseRequestResult =
  */
 export async function parseRequest(
   request: Request,
-  options: ParseRequestOptions = {},
+  options: ParseRequestOptions = {}
 ): Promise<ParseRequestResult> {
   if (request.method === "GET") {
     return await parseGetRequest(request, options);
@@ -182,7 +182,7 @@ export async function parseRequest(
 
 async function parseGetRequest(
   request: Request,
-  options: ParseRequestOptions,
+  options: ParseRequestOptions
 ): Promise<ParseRequestResult> {
   const compactHeader = request.headers.get(SNAP_PAYLOAD_HEADER)?.trim();
   if (!compactHeader) {
@@ -208,7 +208,7 @@ async function parseGetRequest(
 
 async function parsePostRequest(
   request: Request,
-  options: ParseRequestOptions,
+  options: ParseRequestOptions
 ): Promise<ParseRequestResult> {
   const result = await validateJfsPayload<
     SnapPayload | SnapTransactionResultPayload
@@ -250,7 +250,7 @@ async function parsePostRequest(
 }
 
 function isTransactionResultPayload(
-  payload: unknown,
+  payload: unknown
 ): payload is { type: typeof ACTION_TYPE_TRANSACTION_RESULT } {
   return (
     payload !== null &&
@@ -269,7 +269,7 @@ function isTransactionResultPayload(
  * Both GET (payload header) and POST (request body) feed into this.
  */
 async function validateJfsPayload<
-  T extends SnapPayload | SnapGetPayload | SnapTransactionResultPayload,
+  T extends SnapPayload | SnapGetPayload | SnapTransactionResultPayload
 >({
   jfsText,
   schema,
@@ -372,7 +372,7 @@ async function validateJfsPayload<
     payload.target,
     request,
     expectedOrigin,
-    options,
+    options
   );
   if (targetError) {
     return {
@@ -390,7 +390,7 @@ async function validateJfsPayload<
     }
     const fresh = await options.replayStore.claim(
       `${payload.user.fid}:${payload.nonce}`,
-      maxSkew * 2,
+      maxSkew * 2
     );
     if (!fresh) {
       return {
@@ -404,15 +404,16 @@ async function validateJfsPayload<
 }
 
 function normalizePath(path: string): string {
-  const trimmed = path.replace(/\/+$/, "");
-  return trimmed === "" ? "/" : trimmed;
+  let end = path.length;
+  while (end > 0 && path[end - 1] === "/") end--;
+  return end === 0 ? "/" : path.slice(0, end);
 }
 
 function checkTarget(
   target: string | undefined,
   request: Request,
   expectedOrigin: string,
-  options: ParseRequestOptions,
+  options: ParseRequestOptions
 ): string | undefined {
   if (target === undefined) {
     return options.requireTarget ? "payload target is required" : undefined;
@@ -433,12 +434,14 @@ function checkTarget(
     : "/";
   if (prefix !== "/") {
     allowed.add(
-      normalizePath(prefix + (requestPath === "/" ? "" : requestPath)),
+      normalizePath(prefix + (requestPath === "/" ? "" : requestPath))
     );
   }
   const targetPath = normalizePath(targetUrl.pathname);
   if (!allowed.has(targetPath)) {
-    return `payload target path "${targetUrl.pathname}" does not match request path "${new URL(request.url).pathname}"`;
+    return `payload target path "${
+      targetUrl.pathname
+    }" does not match request path "${new URL(request.url).pathname}"`;
   }
   return undefined;
 }
