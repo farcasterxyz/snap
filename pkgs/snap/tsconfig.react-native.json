@@ -12,10 +12,16 @@
     "forceConsistentCasingInFileNames": true,
     "strict": false,
     "noImplicitAny": false,
-    "noEmitOnError": false,
+    "noEmitOnError": true,
     "paths": {
-      "react": ["../../apps/emulator-native/node_modules/react"],
-      "react/*": ["../../apps/emulator-native/node_modules/react/*"],
+      // Resolve the React *types* that react-native 0.81 is built against.
+      // Pointing these at emulator-native's react package resolves to
+      // untyped react/index.js, so `import type * as React from "react"`
+      // inside the RN .d.ts files is `any` while JSX checking uses the
+      // @types/react copy from typeRoots. Host components then fail
+      // TS2786 / TS2607 / TS2604.
+      "react": ["../../apps/emulator-native/node_modules/@types/react"],
+      "react/*": ["../../apps/emulator-native/node_modules/@types/react/*"],
       "react-native": ["../../apps/emulator-native/node_modules/react-native"],
       "@json-render/react-native": ["../../apps/emulator-native/node_modules/@json-render/react-native"],
       "lucide-react-native": ["../../apps/emulator-native/node_modules/lucide-react-native"],
