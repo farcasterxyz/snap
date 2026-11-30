@@ -18,14 +18,17 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/install-dependencies
 
+      # npm trusted publishing (OIDC) needs npm >= 11.5.1; Node 22 bundles npm 10.
+      # pnpm 9's publish shells out to the npm on PATH.
+      - name: Update npm
+        run: npm install -g npm@^11.5.1
+
       - name: Publish snapshots
         continue-on-error: true
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           snapshot=$(git branch --show-current | tr -cs '[:alnum:]-' '-' | tr '[:upper:]' '[:lower:]' | sed 's/-$//')
-          npm config set "//registry.npmjs.org/:_authToken" "$NPM_TOKEN"
           pnpm clean
           pnpm exec changeset version --no-git-tag --snapshot "$snapshot"
           pnpm changeset:prepublish
