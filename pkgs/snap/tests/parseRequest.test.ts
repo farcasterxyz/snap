@@ -509,6 +509,39 @@ describe("parseRequest target binding and nonce replay", () => {
     expect(res.success).toBe(true);
   });
 
+  it("maps publicBasePath to one public path so snaps under it stay separate", async () => {
+    const opts = {
+      skipJFSVerification: true,
+      requestOrigin: "https://host.example",
+      publicBasePath: "/snap-b",
+    };
+    // Signed for the root snap, replayed at /snap-b: must fail.
+    const root = await parseRequest(
+      post(
+        "https://host.example/snap-b",
+        body({ target: "https://host.example/" })
+      ),
+      opts
+    );
+    expect(root.success).toBe(false);
+    if (!root.success) expect(root.error.type).toBe("target_mismatch");
+    // Prefix not stripped by the proxy: the request path is already public.
+    const kept = await parseRequest(
+      post(
+        "https://host.example/snap-b",
+        body({ target: "https://host.example/snap-b" })
+      ),
+      opts
+    );
+    expect(kept.success).toBe(true);
+    // Prefix stripped: internal / maps to /snap-b only.
+    const stripped = await parseRequest(
+      post("http://internal/", body({ target: "https://host.example/" })),
+      opts
+    );
+    expect(stripped.success).toBe(false);
+  });
+
   it("allows a missing target by default and rejects it with requireTarget", async () => {
     const ok = await parseRequest(post("https://host.example/", body({})), {
       skipJFSVerification: true,
@@ -555,6 +588,21 @@ describe("parseRequest target binding and nonce replay", () => {
     });
     expect(second.success).toBe(false);
     if (!second.success) expect(second.error.type).toBe("replay");
+  });
+
+  it("holds a claimed nonce for the full accepted timestamp window", async () => {
+    const ttls: number[] = [];
+    const replayStore = {
+      claim: (_key: string, ttl: number) => {
+        ttls.push(ttl);
+        return true;
+      },
+    };
+    await parseRequest(post("https://host.example/", body({ nonce: "n1" })), {
+      skipJFSVerification: true,
+      replayStore,
+    });
+    expect(ttls).toEqual([601]);
   });
 
   it("requires a nonce when a replay store is set", async () => {

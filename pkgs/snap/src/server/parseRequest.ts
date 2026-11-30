@@ -390,7 +390,9 @@ async function validateJfsPayload<
     }
     const fresh = await options.replayStore.claim(
       `${payload.user.fid}:${payload.nonce}`,
-      maxSkew * 2
+      // Timestamps are accepted from now - maxSkew to now + maxSkew inclusive,
+      // so the claim must outlive that whole window.
+      maxSkew * 2 + 1
     );
     if (!fresh) {
       return {
@@ -428,17 +430,23 @@ function checkTarget(
     return `payload target "${target}" does not match expected origin "${expectedOrigin}"`;
   }
   const requestPath = normalizePath(new URL(request.url).pathname);
-  const allowed = new Set([requestPath]);
   const prefix = options.publicBasePath
     ? normalizePath(options.publicBasePath)
     : "/";
-  if (prefix !== "/") {
-    allowed.add(
-      normalizePath(prefix + (requestPath === "/" ? "" : requestPath))
+  // Map the request to exactly one public path, so a payload signed for one
+  // snap can't also match another snap mounted under the same prefix.
+  let publicPath = requestPath;
+  if (
+    prefix !== "/" &&
+    requestPath !== prefix &&
+    !requestPath.startsWith(prefix + "/")
+  ) {
+    publicPath = normalizePath(
+      prefix + (requestPath === "/" ? "" : requestPath)
     );
   }
   const targetPath = normalizePath(targetUrl.pathname);
-  if (!allowed.has(targetPath)) {
+  if (targetPath !== publicPath) {
     return `payload target path "${
       targetUrl.pathname
     }" does not match request path "${new URL(request.url).pathname}"`;
