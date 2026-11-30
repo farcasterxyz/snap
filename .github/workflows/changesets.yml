@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      id-token: write
       pull-requests: write
 
     steps:
@@ -34,6 +35,10 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/install-dependencies
 
+      # npm trusted publishing (OIDC) needs npm >= 11.5.1; Node 22 bundles npm 10.
+      - name: Update npm
+        run: npm install -g npm@^11.5.1
+
       - name: PR or publish
         id: changesets
         uses: changesets/action@v1.9.0
@@ -44,17 +49,14 @@ jobs:
           publish: pnpm changeset:publish
           version: pnpm changeset:version
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
 
       - name: Publish prerelease
         if: steps.changesets.outputs.published != 'true'
         continue-on-error: true
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          npm config set "//registry.npmjs.org/:_authToken" "$NPM_TOKEN"
           git reset --hard origin/main
           pnpm clean
           pnpm exec changeset version --no-git-tag --snapshot canary
